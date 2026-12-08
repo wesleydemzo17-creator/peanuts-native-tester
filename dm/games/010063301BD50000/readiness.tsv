@@ -1,0 +1,3 @@
+# Android: added to the Peanuts Native release list from the Banana Native profile (played on the Mac only, see README.md). Not yet booted on an Android device:
+# no system-driver or Turnip run, no frame rate, no memory measurement on a phone. bring-up until a device run says otherwise.
+status	bring-up

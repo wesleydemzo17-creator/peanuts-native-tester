@@ -154,7 +154,8 @@
     "010089701567A000",
     "0100F8D01A06E000",
     "0100A00019DE0000",
-    "010008301AA96000"
+    "010008301AA96000",
+    "010063301BD50000"
   ],
   "games": [
     {
@@ -2728,6 +2729,25 @@
       ],
       "profile": "dm/games/0100BC0018138000/game.tsv",
       "note": "dm/games/0100BC0018138000/README.md"
+    },
+    {
+      "title_id": "010063301BD50000",
+      "name": "Super Robot Wars Y",
+      "profile_name": "SUPER ROBOT WARS Y",
+      "builds": [
+        {
+          "version": "v720896",
+          "number": 720896,
+          "display": "1.4.1"
+        }
+      ],
+      "readme_update": "1.4.1",
+      "package": "v720896",
+      "companion": false,
+      "since": "0.1.12",
+      "contributors": [],
+      "profile": "dm/games/010063301BD50000/game.tsv",
+      "note": "dm/games/010063301BD50000/README.md"
     },
     {
       "title_id": "01006A800016E000",

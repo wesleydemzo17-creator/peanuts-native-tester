@@ -1,0 +1,113 @@
+# Builds the Peanuts Native test APK on a GitHub-hosted Linux runner, with the real on-device Prepare engine (peanuts/scripts/ondevice-stage.sh makes the
+# stage: Android CPython, the translator libdmsh_xlate.so, SPIRV-Tools), and uploads it as the run's artifact. No game data, keys or packs: the APK holds only
+# the profiles, as every Peanuts Native build does.
+#
+# The APK is the Peanuts app under another id (-PnxAppId, default peanutstest: dev.nxnative.android.peanutstest, "Peanuts test"), signed with the debug key,
+# so it installs beside a release install and never over it or its saves (peanuts/docs/NEW-GAME.md, "A test app"). It needs its own Keys and Firmware.
+#
+# Run it from the Actions tab (Run workflow). On a fork, GitHub keeps workflows off until the owner enables them in that tab once.
+name: build-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: 'Title IDs, comma-separated (empty: every release game, android/app/gradle.properties nxGames)'
+        required: false
+        default: ''
+      app_id:
+        description: 'App id suffix (dev.nxnative.android.<suffix>), lower-case letters and digits'
+        required: false
+        default: 'peanutstest'
+      label:
+        description: 'App label on the phone'
+        required: false
+        default: 'Peanuts test'
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'wiki/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  apk:
+    name: Peanuts Native test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/ndk/2* /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Build tools (zsh, ninja, cmake) and the Python packages the build imports
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh ninja-build cmake
+          python -m pip install --quiet fonttools 'capstone>=5,<6' lz4
+
+      - name: JDK 21, Android SDK platform and NDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/app/local.properties
+
+      - name: Cache the on-device packer's downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ondevice/dl
+          key: ondevice-dl-${{ hashFiles('android/ondevice/build.sh') }}
+
+      - name: On-device packer stage (Python, translator, SPIRV-Tools)
+        run: |
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/ondevice" all
+          echo "NX_PACK_STAGE=$RUNNER_TEMP/ondevice/stage" >> "$GITHUB_ENV"
+
+      - name: APK
+        env:
+          GAMES: ${{ github.event.inputs.games }}
+          APP_ID: ${{ github.event.inputs.app_id || 'peanutstest' }}
+          LABEL: ${{ github.event.inputs.label || 'Peanuts test' }}
+        run: |
+          cd android/app
+          args=(apk -PnxApp=peanuts "-PnxAppId=$APP_ID" "-PnxLabel=$LABEL" "-PnxPackStage=$NX_PACK_STAGE" --no-daemon --stacktrace)
+          [ -n "$GAMES" ] && args+=("-PnxGames=$GAMES")
+          ./gradlew "${args[@]}"
+          ls -la out/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peanuts-native-test-apk
+          path: android/app/out/*.apk
+          if-no-files-found: error
+          retention-days: 14
