@@ -530,6 +530,10 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Builds:** Zstd blocks in Unreal paks (BRAVELY DEFAULT II). (#2858)
 
+### [wesleydemzo17-creator](https://github.com/wesleydemzo17-creator)
+
+- **Brought to Peanuts Native:** Super Robot Wars Y
+
 ## Features
 
 | Feature | What it is | Made by | Pull requests |

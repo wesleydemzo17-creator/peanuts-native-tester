@@ -1311,6 +1311,15 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 </details>
 
+<details>
+<summary><b>wesleydemzo17-creator</b></summary>
+
+[github.com/wesleydemzo17-creator](https://github.com/wesleydemzo17-creator)
+
+- **Brought to Peanuts Native:** Super Robot Wars Y
+
+</details>
+
 <!-- PEANUTS end: the contributors -->
 
 ### License <!-- PEANUTS -->
