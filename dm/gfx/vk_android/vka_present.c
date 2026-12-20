@@ -567,7 +567,7 @@ static int sgsr_ready(VkFormat fmt) {
     if (!(g_sgp.pipe = fxaa_wanted() ? fsr_pipe_lay(vka_fxaa_present_frag, sizeof vka_fxaa_present_frag, fmt, g_sgp.lay, "FXAA")
                                      : fsr_pipe_lay(vka_sgsr_present_frag, sizeof vka_sgsr_present_frag, fmt, g_sgp.lay, "SGSR 1"))) { g_sgp.state = -1; g_sgsr_failed = 1; VRED("SGSR 1: no pipeline: FSR 1 instead"); return 0; }
     g_sgp.state = 1; g_sgp.fmt = fmt;
-    VLOG(fxaa_wanted() ? "FXAA at the present on (DM_VK_PRESENT_FXAA; the SGSR 1 pass's interface)" : "SGSR 1 upscale on (Snapdragon Game Super Resolution 1, BSD-3-Clause)");
+    VLOG("%s", fxaa_wanted() ? "FXAA at the present on (DM_VK_PRESENT_FXAA; the SGSR 1 pass's interface)" : "SGSR 1 upscale on (Snapdragon Game Super Resolution 1, BSD-3-Clause)");
     return 1;
 }
 // The texture's crop [cx, cx + cw) x [cy, cy + ch) scaled with SGSR 1 into [dx, dx + dw) x [dy, dy + dh) of swapchain image idx (turned by g_pre as crt_copy), the rest black.
