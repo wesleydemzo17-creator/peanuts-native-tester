@@ -143,8 +143,10 @@ DM_MARK_KEYS_STOP	developer	Input			text			both
 DM_MEASURE_LOCK	developer	Diagnostics			text			both						
 DM_MEM_CAP_GB	internal	Memory			text			both						Mac or iOS only
 DM_MEM_FILEBACK	advanced	Memory	RAM saver		toggle			game		Game settings > RAM saver				
+DM_MEM_FILEBACK_KEEP_MB	developer	Memory			text			both						
 DM_MEM_FILEBACK_KINDS	developer	Memory			text			both						
 DM_MEM_FILEBACK_RAM_GB	developer	Memory			text			both						
+DM_MEM_FILEBACK_RESERVE_MB	developer	Memory			text			both						
 DM_MEM_MAP_LIMIT	developer	Memory			text			both						
 DM_METAL_HUD	internal	Game			text			both						Mac or iOS only
 DM_MII_DB	developer	Diagnostics			text			both						
@@ -347,6 +349,7 @@ DM_VK_CHUNK	developer	Graphics			text			both
 DM_VK_CHUNK_PASS	developer	Graphics			text			both						
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Classic render passes				
 DM_VK_COALESCE_PCT	developer	Graphics			text			both						
+DM_VK_COMPILER_BG_CORES	developer	Graphics			text			both						
 DM_VK_COMPILE_TRACE	developer	Diagnostics			text			both						
 DM_VK_CRT	developer	Graphics			text			both						
 DM_VK_CRT_LINES	developer	Graphics			text			both						
@@ -398,6 +401,7 @@ DM_VK_FSR3_OUT	developer	Graphics			text			both
 DM_VK_FSR3_SHARP	developer	Graphics			text			both						
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both						
 DM_VK_FSR_SHARP	developer	Graphics			text			both						
+DM_VK_GAR_MEMO	developer	Memory			text			both						
 DM_VK_GATE_EVENT	developer	Graphics			text			both						
 DM_VK_GIVEBACK_ASYNC	developer	Graphics			text			both						
 DM_VK_GMEM_BYPASS	developer	Graphics			text		On	both						
@@ -433,13 +437,17 @@ DM_VK_HOOKDIR	developer	Diagnostics			text			both
 DM_VK_I64_ADDR_LOWER	developer	Graphics			text			both						
 DM_VK_I64_SPV_DIR	internal	Diagnostics			text			both						test harness
 DM_VK_IMGMEM	developer	Memory			text			both						
+DM_VK_IMGMEM_BLOCK_MB	developer	Memory			text			both						
+DM_VK_IMGMEM_FIT	developer	Memory			text			both						
 DM_VK_IMG_DEAD	developer	Memory			text			both						
 DM_VK_IMG_DECL	developer	Graphics			text		0 with Qualcomm's driver, 1 with others	both						
 DM_VK_IMG_DECL_REMAKE	developer	Graphics			text			both						
 DM_VK_IMG_DUMP	developer	Diagnostics			text			both						
 DM_VK_IMG_FAMILY	developer	Memory			text		1: on for every game; 0 each image its own memory	both						
+DM_VK_IMG_FB_AVAIL	developer	Diagnostics			text			both						
 DM_VK_IMG_FLOAT	developer	Memory			text			both						
 DM_VK_IMG_GPU_ONCE	developer	Memory			text			both						
+DM_VK_IMG_HOLD	developer	Memory			text			both						
 DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for memory (lower it) or textures keep reloading (raise it)	number	512..8192 MiB|1024,2048,3072,4096	Measured from free memory	both	Too high a limit lets Android kill the game.					
 DM_VK_IMG_PSI	advanced	Memory	Memory pressure guard	textures reload and stutter although the phone has free memory (Off gives the older behaviour)	toggle	Off=0;On=1	On: the texture cache shrinks when Android stalls on memory	both						
 DM_VK_IMG_RESERVE_MB	developer	Memory			text			both						
@@ -507,6 +515,7 @@ DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both
 DM_VK_PREFAULT	developer	Diagnostics			text			both						
 DM_VK_PRESENT_BY_STORAGE	developer	Graphics			text			both						
 DM_VK_PRESENT_DEADLINE	developer	Performance			text			both						
+DM_VK_PRESENT_FXAA	developer	Performance			text			both						
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both						
 DM_VK_PRESENT_GRID	developer	Performance			text			both						
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both						
@@ -540,6 +549,8 @@ DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 on Turnip and Qualcomm, 0 on ot
 DM_VK_PUSH_DESC	developer	Diagnostics			text		Per profile: 0 (off) with Qualcomm's driver before 512.800 when the game profile asks for it, 1 (on) otherwise	both						
 DM_VK_QS_TRACE	developer	Diagnostics			text			both						
 DM_VK_QUAD_SHFL	developer	Graphics			text		1 with Turnip, 0 with other drivers	both						
+DM_VK_RAM_BUDGET_MB	developer	Memory			text			both						
+DM_VK_RAM_SAVER	developer	Memory			text			both						
 DM_VK_RANGE_WATCH	developer	Diagnostics			text			both						
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both						
 DM_VK_RAW32	developer	Graphics			text			both						
@@ -610,12 +621,14 @@ DM_VK_TEX_STATS_DRAWS	developer	Diagnostics			text			both
 DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both						
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both						
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both						
+DM_VK_TEX_WILLNEED	developer	Graphics			text			both						
 DM_VK_TILED_WB	developer	Diagnostics			text			both						Rendered texture storage A/B test
 DM_VK_TL_HOST	developer	Graphics			text			both						
 DM_VK_TL_POLL	developer	Diagnostics			text			both						
 DM_VK_TS_LOG	developer	Diagnostics			text			both						
 DM_VK_TU_FLUSHALL	developer	Graphics			text			both						
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both						
+DM_VK_UBM_HASH	developer	Graphics			text			both						
 DM_VK_UBWC	developer	Graphics			text			both						
 DM_VK_UBWC_RAWVIEW	developer	Graphics			text			both						
 DM_VK_UB_DEFER	developer	Graphics			text			both						

@@ -53,7 +53,7 @@ Update 1.4.1 (v720896) over the base game, SDK 18.3.5. Unity 2022.3.44f1 IL2CPP 
 
 - **Current:** on the Peanuts Native release list from 0.2.3 (`peanuts/release-titles.txt`, `nxGames`), with [`readiness.tsv`](readiness.tsv) `status bring-up`, so the launcher warns before a start. The profile is the one above, unchanged: build v720896 (1.4.1) is the package build, so a 1.4.1 dump takes the targeted shader split.
 - **Not yet run on a phone:** no boot on the system driver or on Turnip, no frame rate, no memory figure on Android. The Mac figures above (2.73 GB resident, 1.27 GB of GPU memory) are the only measurements; a phone with 8 GB or less is the first thing to watch.
-- The 25 hull and 25 domain shaders reach the Vulkan replay, which does not draw tessellation yet ([android/SHADERS.md](../../../android/SHADERS.md)); which scenes use them is not known.
+- The 25 hull and 25 domain shaders reach the Vulkan replay, which does not draw tessellation yet ([SHADERS.md](../../../peanuts-docs/development/android/SHADERS.md)); which scenes use them is not known.
 - No `shader_files.tsv` and no `vk_prewarm.bin` yet: a first start compiles its pipelines on the frame path, and the split falls back to its full scan when the map alone misses files.
 - No Eden Duo companion exists for this game.
 

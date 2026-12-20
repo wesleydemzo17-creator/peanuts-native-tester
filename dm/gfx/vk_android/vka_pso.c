@@ -28,6 +28,29 @@
 #include <sys/resource.h>
 #include <errno.h>
 #include <time.h>
+#include <sched.h>
+
+// Background compilers on the cores slower than the prime cluster (from Cherry Native 331, GPL-3.0-or-later; the Switch 2 engine's DM_VK_COMPILER_BG_CORES): vk-psopt,
+// vk-prewarm and vk-psoasync never take a prime core from vk-replay or the game's threads. Only sched_setaffinity; every core alike (or no cpufreq): nothing.
+// DM_VK_COMPILER_BG_CORES=1 (default 0: where the scheduler puts them, as before; the launcher's Small-core compiles sets it)
+static uint32_t g_bg_cores;
+static void bg_cores_init(void) {
+    int top = -1, mf[32];
+    for (int c = 0; c < 32; c++) {
+        char p[96]; snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c); FILE *fp = fopen(p, "r"); mf[c] = -1;
+        if (fp) { if (fscanf(fp, "%d", &mf[c]) != 1) mf[c] = -1; fclose(fp); }
+        if (mf[c] > top) top = mf[c];
+    }
+    if (top > 0) for (int c = 0; c < 32; c++) if (mf[c] > 0 && mf[c] < top) g_bg_cores |= 1u << c;
+    if (g_bg_cores) VLOG("compiler bg cores (DM_VK_COMPILER_BG_CORES=1): background compilers pinned to non-prime cpus %#x", g_bg_cores);
+}
+static void pso_pin_bg(void) {
+    if (!VKA_ENV("DM_VK_COMPILER_BG_CORES", 0)) return;
+    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, bg_cores_init);
+    if (!g_bg_cores) return;
+    cpu_set_t cs; CPU_ZERO(&cs); for (int c = 0; c < 32; c++) if (g_bg_cores >> c & 1) CPU_SET(c, &cs);
+    sched_setaffinity(0, sizeof cs, &cs);
+}
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 // Suspend (mtl_drain, the app going to the background): the prewarm and optimizer threads stop between pipelines until the game submits again (vka_pso_pause(0) at the next
@@ -1001,7 +1024,11 @@ int plat_maps_count(int *max);
 static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gate_cv = PTHREAD_COND_INITIALIZER;
 static vkpg_state g_gate; static _Atomic int g_gate_slots = 1, g_gate_slots_logged; static _Atomic uint64_t g_gate_t, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 // DM_VK_PSO_SLOTS's default: 1 on Turnip (driverID), 4 elsewhere (vka_psogate.h vkpg_cap_default)
-static int gate_cap(void) { return VKA_ENV("DM_VK_PSO_SLOTS", vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP)); }
+// RAM saver (DM_VK_RAM_SAVER > 0; from Cherry Native, ported there from Asterwake 1.0.13, GPL-3.0): one compile at a time while playing, on every driver; each compile
+// in the driver holds tens to hundreds of MiB while it runs. DM_VK_PSO_SLOTS still overrides it
+static int gate_cap(void) {
+    return VKA_ENV("DM_VK_RAM_SAVER", 0) > 0 ? VKA_ENV("DM_VK_PSO_SLOTS", 1) : VKA_ENV("DM_VK_PSO_SLOTS", vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP));
+}
 static int gate_slots(void) {
     uint64_t t = now_ns(), last = atomic_load(&g_gate_t);
     if ((!last || t - last >= 500000000ull) && atomic_compare_exchange_strong(&g_gate_t, &last, t)) {
@@ -1061,7 +1088,7 @@ static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g
 static _Atomic uint64_t g_opt_waiting;   // PEANUTS: _Atomic so pf_main yields to opt_main
 static _Atomic int g_as_depth;   // PEANUTS: the asynchronous queue's depth (defined with the queue, below), for opt_main
 static void *opt_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
+    (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt"); pso_pin_bg();
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
     // the priority of the thread that queued its first job: nice 10 when that was an asynchronous thread, but the replay thread's -8 without DM_VK_PSO_ASYNC (the default),
     // so every optimized compile (60-130 ms each on Turnip) competed with the recording and the game's threads for a core
@@ -1524,7 +1551,7 @@ static void sw_tf_make(uint32_t t) {
 }
 // PEANUTS end
 static void *pw_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
+    (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm"); pso_pin_bg();
     setpriority(PRIO_PROCESS, 0, 10);   // this thread (Linux: per-thread nice), under the game's threads
     // PEANUTS: wait for the starter to publish how many threads it created.
     pthread_mutex_lock(&g_pw_start_mu); pthread_mutex_unlock(&g_pw_start_mu);
@@ -1788,7 +1815,7 @@ static void cw_start(void) {
 }
 // PEANUTS end
 static void *as_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-psoasync"); vka_fp_host("vk-psoasync");
+    (void)a; pthread_setname_np(pthread_self(), "vk-psoasync"); vka_fp_host("vk-psoasync"); pso_pin_bg();
     setpriority(PRIO_PROCESS, 0, 10);   // under the game's threads, as the prewarm threads: no frame waits for these builds (their draws are skipped instead)
     for (;;) {
         pause_point();

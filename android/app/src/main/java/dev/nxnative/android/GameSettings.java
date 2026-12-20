@@ -327,8 +327,18 @@ final class GameSettings {
         Ui.Setting pso = new Ui.Setting(a, "🧵", "Background pipelines", null).toggle(a, Prefs.psoAsync(a, id), (b, on) -> { Prefs.psoAsync(a, id, on); refresh[0].run(); })   // PEANUTS(upstream-candidate)
                 .says("A short pop-in, not a stutter", "Made when first drawn: may stutter");
         advanced.add(track(recRows, Recommend.PSO_ASYNC, pso));   // PEANUTS(upstream-candidate)
-        advanced.add(new Ui.Setting(a, "💾", "RAM saver", null).toggle(a, Prefs.ramSaver(a, id), (b, on) -> Prefs.ramSaver(a, id, on))
+        advanced.add(new Ui.Setting(a, "💾", "RAM saver", null).toggle(a, Prefs.ramSaver(a, id), (b, on) -> { Prefs.ramSaver(a, id, on); if (!on) Prefs.ramSaverStrong(a, id, false); again.run(); })
                 .says("Texture data in a file: needs GBs free", "Texture data in compressed RAM"));
+        advanced.add(new Ui.Setting(a, "🧊", "RAM saver: Strong", null).toggle(a, Prefs.ramSaverStrong(a, id), (b, on) -> { Prefs.ramSaverStrong(a, id, on); if (on) Prefs.ramSaver(a, id, true); again.run(); })
+                .says("Texture cache held to 70 % of RAM, one compile at a time, smaller blocks, softer textures", "Off"));
+        advanced.add(new Ui.Setting(a, "🖼️", "Texture detail", v -> texDetail(a, g, again)).value(texDetailLabel(a, id))
+                .note("Large compressed textures without their finest levels: less RAM and GPU memory, softer close up").chevron(a));
+        advanced.add(new Ui.Setting(a, "🔢", "Fast FP16 shader math", null).toggle(a, Prefs.fp16(a, id), (b, on) -> Prefs.fp16(a, id, on))
+                .says("16-bit shader math on Turnip: faster, cooler (not measured here)", "Full precision"));
+        advanced.add(new Ui.Setting(a, "🔲", "FXAA", null).toggle(a, Prefs.fxaa(a, id), (b, on) -> Prefs.fxaa(a, id, on))
+                .says("Smooths edges as the picture is scaled to the screen (instead of SGSR 1)", "Off"));
+        advanced.add(new Ui.Setting(a, "🌙", "Small-core compiles", null).toggle(a, Prefs.bgCores(a, id), (b, on) -> Prefs.bgCores(a, id, on))
+                .says("Background compiles leave the fast cores to the game", "Any core"));
         advanced.add(new Ui.Setting(a, "⚡", "Use fast cores", null).toggle(a, Prefs.pinThreads(a, id), (b, on) -> Prefs.pinThreads(a, id, on))
                 .says("Busy threads off the small cores", "Android places the threads"));
         advanced.add(new Ui.Setting(a, "⏸️", "Pause on return", null).toggle(a, Prefs.pauseOnReturn(a, id), (b, on) -> Prefs.pauseOnReturn(a, id, on))
@@ -542,6 +552,28 @@ final class GameSettings {
      * its place in the submission, so a game's dynamic resolution and frame pacing see the real GPU time; per submission: every timestamp of a submission gets
      * its completion time (the older behaviour)
      */
+    private static String texDetailLabel(MainActivity a, String id) {
+        int v = Prefs.texDetail(a, id);
+        return v < 0 ? (Prefs.ramSaverStrong(a, id) ? "Default (Softer with RAM saver: Strong)" : "Default (the game's profile)") : Prefs.TEX_DETAIL_NAMES[Math.min(v, 2)];
+    }
+    private static void texDetail(MainActivity a, Game g, Runnable done) {   // Prefs.texDetail: -1 default, 0 Full, 1 Softer, 2 Softest
+        String[] labels = {"Default", "Full", "Softer", "Softest"};
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
+        AlertDialog[] d = new AlertDialog[1];
+        box.text("Softer leaves out the finest level of large compressed textures from the game's files, Softest the two finest: each level out quarters the "
+                + "texture's memory. Close-up textures look softer. From the next start.");
+        android.widget.RadioGroup rg = new android.widget.RadioGroup(a);
+        for (int k = 0; k < labels.length; k++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(a);
+            rb.setText(labels[k]);
+            rb.setId(k + 1);
+            rg.addView(rb);
+        }
+        rg.check(Prefs.texDetail(a, g.titleId) + 2);
+        rg.setOnCheckedChangeListener((x, w) -> { Prefs.texDetail(a, g.titleId, w - 2); d[0].dismiss(); done.run(); });
+        box.group(rg);
+        d[0] = Ui.sheet(a, "Texture detail · " + g.name, box).setNegativeButton("Cancel", null).show();
+    }
     private static void gpuTiming(MainActivity a, Game g, Runnable done) {
         Profile p = Profile.of(g.titleId);
         String[] labels = {"Game default (" + gpuTsName(p == null ? "segment" : p.gpuTs) + ")", "Per segment", "Per submission"};

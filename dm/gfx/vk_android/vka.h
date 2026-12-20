@@ -306,6 +306,7 @@ VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *m
 VkResult vka_imem_bind_zero(VkImage img, uint32_t type, const VkMemoryRequirements *mr, const void *key, uint32_t klen, vka_imem *m, int *fresh);   // bound to the zeroed allocation of its key (vka_zshare.h)
 VkResult vka_imem_bind_fam(VkImage img, uint32_t type, const VkMemoryRequirements *mr, uint64_t cap, const void *key, uint32_t klen, vka_imem *m, int *fresh, uint64_t *grew);   // bound to its image family's allocation (vka_imgfam.h); *grew: the bytes allocated
 int vka_imem_fam_use(const vka_imem *m, VkBuffer *zb, uint64_t *zn);   // an image family's image at its first use: VKIF_USE_* (vka_imgfam.h vkif_heap_use); ALL: zero *zn bytes of *zb, the allocation
+uint64_t vka_fb_bytes(void);   // vka_mem.c: bytes of the pools mapped from the RAM saver's file now (page cache, not free memory)
 uint64_t vka_imem_zbytes(void); uint64_t vka_imem_zbytes_nolock(void);   // bytes of the zero-shared and image family allocations
 void vka_imem_zowned(void);   // a zero-shared image got memory of its own (vka_tex.c img_own): counted for the stats line
 void vka_imem_free(vka_imem *m);   // after vkDestroyImage, once the GPU is done with the image

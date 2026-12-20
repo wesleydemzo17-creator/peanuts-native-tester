@@ -9,6 +9,10 @@
 // Bananza: 8.07 GB RSS, killed at about 9.2 GB); an earlier version rounded every image up to a power of two (a third more for mipped textures, up to half for 8-16 MiB ones).
 // Lifetime: as before, an image's memory is given back in img_destroy, which runs once the GPU is done with the image (vka_after), after vkDestroyImage. A block with no image
 // left is freed, except one empty block a memory type keeps for the next images. The 64 MiB vkAllocateMemory runs outside the lock (other threads' allocations and frees go on).
+// Placement (from Cherry Native, 2026-12-08 there): with DM_VK_IMGMEM_FIT=1 (default 0; RAM saver: Strong sets it) an image takes the fullest block it fits. Newest block first, the default, spreads each area's images
+// over every block, so one long-lived image kept each block and none was ever freed (Ocarina of Time's blocks only grew over a route, 9 -> 34, 0 freed, 650-1,100 MiB
+// of them free space). Filling the fullest blocks first lets the blocks of an area's images drain and be freed once the area is left.
+// DM_VK_IMGMEM_BLOCK_MB (restart): the block size, 8 to 64 MiB (a power of two; default 64): a smaller block empties sooner, at more allocations
 // Large never-written GPU-content images instead alias one zeroed allocation per create info (vka_imem_bind_zero; vka_tex.c "Zero-shared images")
 #if defined(__ANDROID__)
 #include "vka.h"
@@ -18,7 +22,13 @@
 #include <stdlib.h>
 
 #define UNIT 256ull
-#define BLOCK (64ull << 20)
+static uint64_t g_block;   // the block size in bytes (block_bytes; read once)
+static uint64_t block_bytes(void) {
+    uint64_t b = __atomic_load_n(&g_block, __ATOMIC_RELAXED);
+    if (!b) { int mb = VKA_ENV("DM_VK_IMGMEM_BLOCK_MB", 64); b = (uint64_t)(mb >= 8 && mb <= 64 && !(mb & (mb - 1)) ? mb : 64) << 20; __atomic_store_n(&g_block, b, __ATOMIC_RELAXED); }
+    return b;
+}
+#define BLOCK block_bytes()
 #define VKA_IMEM_MAX (4ull << 20)            // images of at least 4 MiB keep their own allocation
 typedef struct iblock { struct iblock *next; VkDeviceMemory dm; uint32_t type; vke_list free; } iblock;
 static iblock *g_blocks[VK_MAX_MEMORY_TYPES];
@@ -53,6 +63,21 @@ static int take(iblock *b, uint32_t n, uint32_t al, const VkMemoryRequirements *
     m->dm = b->dm; m->off = (uint64_t)u * UNIT; m->blk = b; m->units = n; m->size = mr->size;
     return 1;
 }
+static int by_used(const void *a, const void *b) {   // fullest first
+    uint32_t x = (*(iblock *const *)a)->free.used, y = (*(iblock *const *)b)->free.used;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+// n units in a block of the memory type (caller holds g_imu): the fullest block they fit (DM_VK_IMGMEM_FIT=1), or the newest first (0, the default, as before). 1, or 0
+static int place(uint32_t type, uint32_t n, uint32_t al, const VkMemoryRequirements *mr, vka_imem *m) {
+    static int fit = -1;
+    if (fit < 0) fit = VKA_ENV("DM_VK_IMGMEM_FIT", 0);
+    if (!fit) { for (iblock *b = g_blocks[type]; b; b = b->next) if (take(b, n, al, mr, m)) return 1; return 0; }
+    enum { MAXB = 1024 }; iblock *o[MAXB]; int k = 0;   // past 1,024 blocks with room the rest are not tried (a new block instead)
+    for (iblock *b = g_blocks[type]; b && k < MAXB; b = b->next) if (b->free.units - b->free.used >= n) o[k++] = b;
+    qsort(o, (size_t)k, sizeof *o, by_used);
+    for (int i = 0; i < k; i++) if (take(o[i], n, al, mr, m)) return 1;
+    return 0;
+}
 
 // The image's memory (type: the memory type the caller picked from mr's memoryTypeBits): space in a block, or a dedicated allocation as before; bound to the image.
 // VK_SUCCESS, or the Vulkan error with nothing allocated
@@ -63,7 +88,7 @@ VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *m
     if (al & (al - 1)) return dedicated(img, type, mr, m);   // (Vulkan alignments are powers of two)
     pthread_mutex_lock(&g_imu);
     int got = 0;
-    for (iblock *b = g_blocks[type]; b && !got; b = b->next) got = take(b, n, al, mr, m);
+    got = place(type, n, al, mr, m);
     pthread_mutex_unlock(&g_imu);
     if (!got) {   // a new block, allocated without the lock; another thread may have added one meanwhile, which is tried first
         iblock *nb = calloc(1, sizeof *nb);
@@ -71,7 +96,7 @@ VkResult vka_imem_bind(VkImage img, uint32_t type, const VkMemoryRequirements *m
         int ok = nb && vke_init(&nb->free, (uint32_t)(BLOCK / UNIT)) && !vk.vkAllocateMemory(V.dev, &ai, NULL, &nb->dm);
         if (nb && !ok) nb->dm = VK_NULL_HANDLE;
         pthread_mutex_lock(&g_imu);
-        for (iblock *b = g_blocks[type]; b && !got; b = b->next) got = take(b, n, al, mr, m);
+        got = place(type, n, al, mr, m);
         if (!got && ok) { nb->type = type; nb->next = g_blocks[type]; g_blocks[type] = nb; S.blocks++; got = take(nb, n, al, mr, m); nb = NULL; }
         if (!ok) S.fail++;
         pthread_mutex_unlock(&g_imu);

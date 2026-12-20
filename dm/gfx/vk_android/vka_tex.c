@@ -2254,6 +2254,15 @@ void vka_tex_bc_sync_queue_full(vka_img *im) {
     pthread_mutex_unlock(&g_tmu);
 }
 // PEANUTS end
+// From Cherry Native 333: the storage of a texture about to get its first image is asked for ahead (MADV_WILLNEED, in 128 KiB pieces: one readahead window a call)
+// before the image is made, so pages the kernel dropped from a file-backed pool, or swapped, come back in one batch of reads instead of one fault at a time inside the
+// deswizzle (hitches on area loads). Not for a sparse pool (read through its page table). DM_VK_TEX_WILLNEED=1 (default 0; RAM saver: Strong sets it): asked. from: the first byte the upload reads
+static void tex_read_ahead(const tex_t *t, uint64_t from) {
+    if (!t->mem || from >= t->L.size || (t->pool && pool_sparse(t->pool)) || !VKA_ENV("DM_VK_TEX_WILLNEED", 0)) return;
+    const uintptr_t pg = 4096, piece = 128u << 10;
+    uintptr_t lo = ((uintptr_t)t->mem + from) & ~(pg - 1), hi = ((uintptr_t)t->mem + t->L.size + pg - 1) & ~(pg - 1);
+    while (lo < hi) { uintptr_t n = hi - lo < piece ? hi - lo : piece; madvise((void *)lo, n, MADV_WILLNEED); lo += n; }
+}
 static int first_mode(const tex_t *t, const vka_fmt *f, int cpu, int rule_cpu) {
     int samples = t->d.samples > 1 ? t->d.samples : 1, vpool = t->pool && pool_sparse(t->pool);
     uint64_t seen; uint8_t *c = samples == 1 && t->mem && !vpool ? gw_content(t->mem, t->L.size, &seen) : NULL;   // the content the mode's "holds data" checks look at
@@ -2389,6 +2398,9 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
                        if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
+        // File-backed pools (vka_mem.c vka_fb_bytes) are in MemAvailable as page cache but are the game's live data: not memory the image cache may grow into
+        // (from Cherry Native 333). DM_VK_IMG_FB_AVAIL=1 counts them as free again
+        if (in.mem_avail && !VKA_ENV("DM_VK_IMG_FB_AVAIL", 0)) { uint64_t fb = vka_fb_bytes(); in.mem_avail = in.mem_avail > fb ? in.mem_avail - fb : 0; }
         // Memory pressure (vktl_pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
         if (cfg.psi) psi_read(&in.psi_some10, NULL);
         uint32_t heap = V.local_type < V.memp.memoryTypeCount ? V.memp.memoryTypes[V.local_type].heapIndex : 0;
@@ -2405,6 +2417,31 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     if (env > 0) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
     int was = g_psi.pressed, pressed = env <= 0 ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
+    // DM_VK_IMG_HOLD=1 (live, default 0; from Cherry Native, ported there from Asterwake 1.0.13, GPL-3.0): while MemAvailable is under the reserve the limit does not rise
+    // above the last one (never under the working set): a cache that grew by a scene's load would otherwise grow its own limit with it, up to the low-memory killer
+    static uint64_t base_lim;
+    if (env <= 0 && VKA_ENV("DM_VK_IMG_HOLD", 0) && base_lim && in.mem_avail && in.mem_avail < vktl_reserve(in.mem_total, &cfg, pressed) && lim > base_lim) {
+        uint64_t held = base_lim > in.ws_bytes ? base_lim : in.ws_bytes;
+        if (held < lim) lim = held;
+    }
+    base_lim = lim;
+    // The RAM saver's process budget (DM_VK_RAM_SAVER > 0; same origin): DM_VK_RAM_BUDGET_MB (live) or 70 % of MemTotal for the whole process (its anonymous memory and
+    // swap, plus the images); the images may take what the rest leaves, never less than the working set
+    if (env <= 0 && VKA_ENV("DM_VK_RAM_SAVER", 0) > 0 && in.mem_total) {
+        int bmb = VKA_ENV("DM_VK_RAM_BUDGET_MB", 0);
+        uint64_t budget = bmb > 0 ? (uint64_t)bmb << 20 : in.mem_total / 100 * 70, other = 0;
+        int sfd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+        if (sfd >= 0) { char sb[4096]; ssize_t sn = read(sfd, sb, sizeof sb - 1); close(sfd);
+                        if (sn > 0) { sb[sn] = 0; other = (meminfo_kb(sb, "RssAnon:") + meminfo_kb(sb, "VmSwap:")) << 10; } }
+        uint64_t cap = budget > other ? budget - other : 0;   // (the images are device memory, not in RssAnon: other is the rest of the process)
+        if (cap < in.ws_bytes) cap = in.ws_bytes;
+        if (other && cap < lim) {
+            static _Atomic int ns;
+            if (atomic_fetch_add(&ns, 1) < 8) VLOG("RAM saver: image cache limit %llu MiB (process budget %llu MiB, the rest of the process %llu MiB, working set %llu MiB)",
+                                                    (unsigned long long)(cap >> 20), (unsigned long long)(budget >> 20), (unsigned long long)(other >> 20), (unsigned long long)(in.ws_bytes >> 20));
+            lim = cap;
+        }
+    }
     // The state vktl_pressure_limit gives RAM back in, and so the one vktl_evictable may take a GPU-written image in: the policy's own shrink mark, not a literal. With the
     // pressure term off there is no such state, so the gate stays shut, as the build before this rule had it
     g_psi_shrink = env <= 0 && cfg.psi == 1 && pressed && in.psi_some10 >= cfg.shrink;
@@ -2691,6 +2728,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             mode = first_mode(t, &f, cw, tfcw);
             tf_new = mode == ST_TRACK && g_tf_rule;   // (the rule alone tracks it: vka_tf_takes)
             soft = !base && soft_want(t, &f, mode);
+            if (mode == ST_TRACK || mode == ST_FILL) tex_read_ahead(t, nvn_tex_level_offset(&t->d, soft ? soft_levels(d_levels_of(t)) : base));   // (other modes read none of it)
             g_zwant = mode == ST_ZERO && !(t->d.flags & NVN_TEXTURE_FLAGS_IMAGE);   // (size: vkz_candidate)
             im = img_create_gl(t, &f);   // PEANUTS: GL interop
             if (!im) im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base);

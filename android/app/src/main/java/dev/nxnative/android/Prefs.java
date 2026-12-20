@@ -251,7 +251,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "console_mode", "res_scale", "lsfg"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "console_mode", "res_scale", "lsfg", "ram_saver_strong", "tex_detail", "vk_fp16", "vk_fxaa", "vk_bg_cores"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -607,6 +607,33 @@ final class Prefs {
      */
     static boolean ramSaver(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver", titleId), false); }
     static void ramSaver(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("ram_saver", titleId), on).commit(); }
+    /**
+     * RAM saver: Strong (per game, off by default; the low-RAM set of Cherry Native's Legacy flavor, GPL-3.0-or-later): everything RAM saver does, and the host's
+     * DM_VK_RAM_SAVER=1 (the texture cache held to a process budget of 70 % of the phone's RAM, one background pipeline compile at a time), DM_VK_IMG_HOLD=1 (the cache's
+     * limit does not grow while memory is short), 16 MiB image blocks (DM_VK_IMGMEM_BLOCK_MB=16: they empty and are freed sooner) and, unless Texture detail is chosen,
+     * softer textures; and fullest-first image blocks (DM_VK_IMGMEM_FIT=1), texture read-ahead (DM_VK_TEX_WILLNEED=1) and pools kept in RAM at the move while
+     * 2 GiB stay free (DM_MEM_FILEBACK_KEEP_MB=2048). Strong includes the saver
+     */
+    static boolean ramSaverStrong(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver_strong", titleId), false); }
+    static void ramSaverStrong(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("ram_saver_strong", titleId), on).commit(); }
+    /** 0 off, 1 RAM saver, 2 Strong */
+    static int ramSaverLevel(Context c, String titleId) { return ramSaverStrong(c, titleId) ? 2 : ramSaver(c, titleId) ? 1 : 0; }
+    /** Texture detail (per game; -1 unset: the profile's tex_soft, or Softer with RAM saver: Strong): 0 Full, 1 Softer (the finest level of large compressed textures left out),
+     *  2 Softest (the two finest). The host's soft textures (vka_tex.c soft_want: DM_VK_TEX_SOFT, DM_VK_TEX_SOFT_LEVELS); images made from then on */
+    static final String[] TEX_DETAIL_NAMES = {"Full", "Softer", "Softest"};
+    static int texDetail(Context c, String titleId) { return of(c).getInt(gameKey("tex_detail", titleId), -1); }
+    static void texDetail(Context c, String titleId, int v) { if (v < 0) of(c).edit().remove(gameKey("tex_detail", titleId)).commit(); else of(c).edit().putInt(gameKey("tex_detail", titleId), v).commit(); }
+    /** Fast FP16 shader math (per game, off): TU_DEBUG=fp16 and FD_MESA_DEBUG=fp16, Mesa's 16-bit half-precision ALU on Turnip (community change by MOHAMM3DX, as in
+     *  Cherry Native). Only Turnip reads them; Qualcomm's own driver ignores them */
+    static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
+    static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }
+    /** FXAA at the present (per game, off): DM_VK_PRESENT_FXAA=1, a one-pass luma-edge FXAA in the SGSR 1 pass's place (vka_present.c; from Cherry Native 324). It acts
+     *  when the picture is scaled up to the screen; from the next start */
+    static boolean fxaa(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fxaa", titleId), false); }
+    static void fxaa(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fxaa", titleId), on).commit(); }
+    /** Shader compiles on the small cores (per game, off): the background pipeline compilers kept off the prime cores (DM_VK_COMPILER_BG_CORES, vka_pso.c pso_pin_bg) */
+    static boolean bgCores(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_bg_cores", titleId), false); }
+    static void bgCores(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_bg_cores", titleId), on).commit(); }
     /** Game settings › Classic render passes (DM_VK_CLASSIC_RP): VkRenderPasses with imageless framebuffers instead of dynamic rendering. Off by default (a GPU loss on Adreno 830 with Turnip, open) */
     static boolean classicPasses(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_classic_rp", titleId), false); }
     static void classicPasses(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_classic_rp", titleId), on).commit(); }

@@ -787,7 +787,20 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (Prefs.classicPasses(this, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(this, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Speedhack: Turn off hidden layers
         env.add("DM_VK_PSO_ASYNC=" + (Prefs.psoAsync(this, id) ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
-        if (Prefs.ramSaver(this, id)) { env.add("DM_MEM_FILEBACK=1"); env.add("DM_MEM_FILEBACK_KINDS=shader,texture"); }   // Game settings › RAM saver: texture pools in a file in TMPDIR, the cache folder (vka_mem.c "File-backed pools"); lines of env.txt or the game's own come later and win
+        int ramLevel = Prefs.ramSaverLevel(this, id);   // Game settings › RAM saver (1) and RAM saver: Strong (2)
+        if (ramLevel > 0) { env.add("DM_MEM_FILEBACK=1"); env.add("DM_MEM_FILEBACK_KINDS=shader,texture"); }   // Game settings › RAM saver: texture pools in a file in TMPDIR, the cache folder (vka_mem.c "File-backed pools"); lines of env.txt or the game's own come later and win
+        if (ramLevel == 2) { env.add("DM_VK_RAM_SAVER=1"); env.add("DM_VK_IMG_HOLD=1"); env.add("DM_VK_IMGMEM_BLOCK_MB=16"); env.add("DM_VK_IMGMEM_FIT=1");
+                             env.add("DM_VK_TEX_WILLNEED=1"); env.add("DM_MEM_FILEBACK_KEEP_MB=2048"); }   // Strong (Prefs.ramSaverStrong)
+        int td = Prefs.texDetail(this, id);   // Game settings › Texture detail; unset: the profile's tex_soft, or Softer with Strong
+        if (td < 0 && ramLevel == 2) td = 1;
+        if (td == 0) env.add("DM_VK_TEX_SOFT=0"); else if (td > 0) { env.add("DM_VK_TEX_SOFT=1"); env.add("DM_VK_TEX_SOFT_LEVELS=" + (td >= 2 ? 2 : 1)); }
+        if (Prefs.fp16(this, id)) {   // Game settings › Fast FP16 shader math: Turnip reads TU_DEBUG once, at the process's first device, so it goes in with the start's lines
+            int at = -1; for (int k = 0; k < env.size(); k++) if (env.get(k).startsWith("TU_DEBUG=")) at = k;
+            if (at >= 0) env.set(at, env.get(at) + ",fp16"); else env.add("TU_DEBUG=fp16");
+            env.add("FD_MESA_DEBUG=fp16");
+        }
+        if (Prefs.fxaa(this, id)) env.add("DM_VK_PRESENT_FXAA=1");   // Game settings › FXAA
+        if (Prefs.bgCores(this, id)) env.add("DM_VK_COMPILER_BG_CORES=1");   // Game settings › Small-core compiles (off: the host's default)
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)

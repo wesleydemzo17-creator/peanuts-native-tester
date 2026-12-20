@@ -31,6 +31,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/statvfs.h>
 #include <stdarg.h>
 // PEANUTS begin: lines logged while unplace holds the dirty tracker are kept and printed after the hold. A log line takes stderr's lock, which another thread may hold
 // while it waits for the tracker (the reason prefault_line logs after the swap): unplace's seg_free, sw_hole_check and give-back lines ran inside the hold since #1444
@@ -2265,6 +2266,37 @@ static int fb_kinds(void) {   // bit 1 shader, bit 2 texture; 0 off
               if (!v && !strstr(ks, "shader") && !strstr(ks, "texture")) VRED("DM_MEM_FILEBACK_KINDS=%s names no kind (shader, texture): file-backed pools stay off", ks); }
     return v;
 }
+// Bytes of the pools mapped from the file now (from Cherry Native 333). Their pages sit in the page cache, which /proc/meminfo counts in MemAvailable, but the game reads
+// them at every area load: the texture cache's RAM rule takes them out of MemAvailable (vka_tex.c img_limit_update), or it grows into memory the low-memory killer sees as used
+uint64_t vka_fb_bytes(void) {
+    if (!atomic_load_explicit(&g_fb_n, memory_order_relaxed)) return 0;
+    uint64_t b = 0; pthread_mutex_lock(&g_fbmu); for (int i = 0; i < g_fb.n; i++) b += g_fb.p[i].hi - g_fb.p[i].lo; pthread_mutex_unlock(&g_fbmu);
+    return b;
+}
+// Room on the file's storage for a pool of size bytes (from Cherry Native): the free space after it stays at DM_MEM_FILEBACK_RESERVE_MB (1024) or more; otherwise the
+// pool stays in RAM, so the RAM saver never fills the phone's storage
+static int fb_room(int fd, uint64_t size) {
+    struct statvfs sv; if (fd < 0 || fstatvfs(fd, &sv) != 0) return 1;   // (unknown: vkfb_alloc's own ENOSPC still keeps it in RAM)
+    static int64_t res = -1; if (res < 0) { const char *e = getenv("DM_MEM_FILEBACK_RESERVE_MB"); res = e && *e ? atoll(e) : 1024; }
+    uint64_t fr = (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
+    return fr >= size + ((uint64_t)res << 20);
+}
+// DM_MEM_FILEBACK_KEEP_MB (default 0: every move drops its pages, as before; RAM saver: Strong sets 2048). From Cherry Native 335 (the Asterwake 1.0.12 rule, rewritten there): a pool moved to
+// the file keeps its pages in RAM when MemAvailable, less the pool's size, stays at or above this. The drop made the game's thread wait for flash at the move, and every later
+// read or placement fault the bytes back from flash in the area load. Kept pages are clean file pages once written back: the kernel still drops them when it needs the room
+static uint64_t g_fbs_kept;
+static int64_t fb_avail_mb(void) {
+    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
+    char b[1024]; ssize_t n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return -1; b[n] = 0;
+    const char *p = strstr(b, "MemAvailable:"); return p ? atoll(p + 13) / 1024 : -1;
+}
+static int fb_keep(uint64_t size) {
+    static int64_t mb = -1, avail = -1; static uint64_t t_read;
+    if (mb < 0) { const char *e = getenv("DM_MEM_FILEBACK_KEEP_MB"); mb = e && *e && atoll(e) >= 0 ? atoll(e) : 0; }
+    uint64_t now = mono_ns();
+    if (mb > 0 && (!t_read || now - t_read >= 1000000000ull)) { avail = fb_avail_mb(); t_read = now; }
+    return mb > 0 && avail >= 0 && avail - (int64_t)((size + (1u << 20) - 1) >> 20) >= mb;
+}
 static int64_t proc_write_bytes(void) {   // /proc/self/io write_bytes, -1 unknown
     FILE *f = fopen("/proc/self/io", "re"); if (!f) return -1;
     char ln[128]; long long v = -1; while (fgets(ln, sizeof ln, f)) if (sscanf(ln, "write_bytes: %lld", &v) == 1) break;
@@ -2272,9 +2304,9 @@ static int64_t proc_write_bytes(void) {   // /proc/self/io write_bytes, -1 unkno
 }
 static void fb_line(char *b, size_t n) {   // (caller holds g_fbmu) the state for the log lines
     int64_t d = g_fb_fd >= 0 ? vkfb_disk(g_fb_fd) : -1, wb = proc_write_bytes();
-    snprintf(b, n, "%d pieces, %.1f MiB file-backed; moved %.1f MiB in %llu pools, read back %.1f MiB, %.1f MiB cut by placements or releases; file blocks %.1f MiB (reserved at each move, written or not); process write_bytes %.1f MiB since the first; %llu failures",
+    snprintf(b, n, "%d pieces, %.1f MiB file-backed; moved %.1f MiB in %llu pools, read back %.1f MiB, %.1f MiB cut by placements or releases; file blocks %.1f MiB (reserved at each move, written or not); process write_bytes %.1f MiB since the first; %llu failures; kept in RAM at the move %.1f MiB (DM_MEM_FILEBACK_KEEP_MB)",
              g_fb.n, vkfb_tab_bytes(&g_fb) / 1048576.0, g_fbs.moved / 1048576.0, (unsigned long long)g_fbs.pools, g_fbs.back / 1048576.0, g_fbs.cut / 1048576.0, d >= 0 ? d / 1048576.0 : -1.0,
-             wb >= 0 && g_fbs.wb0 >= 0 ? (wb - g_fbs.wb0) / 1048576.0 : -1.0, (unsigned long long)(g_fbs.fails + g_fbs.back_fails));
+             wb >= 0 && g_fbs.wb0 >= 0 ? (wb - g_fbs.wb0) / 1048576.0 : -1.0, (unsigned long long)(g_fbs.fails + g_fbs.back_fails), g_fbs_kept / 1048576.0);
 }
 int dm_gfx_fileback_line(char *b, size_t n) {   // hle_nvn.c shp_report: the totals line (0: no pool was moved and none failed)
     pthread_mutex_lock(&g_fbmu);
@@ -2305,11 +2337,13 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
         if (g_fb_fd < 0) VRED("file-backed pools: no unlinked file in TMPDIR %s (%s): pools stay anonymous memory", dir ? dir : "(unset)", strerror(g_fb_err));
         else VLOG("file-backed pools: unlinked file in %s (descriptor %d)%s", dir, g_fb_fd, g_fb_pm < 0 ? "; /proc/self/pagemap not readable: every readable page of a pool is looked at (zero pages still skipped)" : "");
     }
-    int64_t off = g_fb_fd < 0 || placed || over ? -1 : vkfb_alloc(g_fb_fd, &g_fb_next, size);
+    int full = g_fb_fd >= 0 && !placed && !over && !fb_room(g_fb_fd, size);
+    int64_t off = g_fb_fd < 0 || placed || over || full ? -1 : vkfb_alloc(g_fb_fd, &g_fb_next, size);
     pthread_mutex_unlock(&g_fbmu);
     if (off < 0) {
         pthread_mutex_unlock(&g_pl);
-        if (g_fb_fd >= 0 && (placed || over)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("file-backed pools: pool %#lx+%#llx (%s) %s: stays as it is", (unsigned long)lo, (unsigned long long)size, what,
+        if (full) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("file-backed pools: pool %#lx+%#llx (%s): the storage is nearly full (DM_MEM_FILEBACK_RESERVE_MB): stays in RAM", (unsigned long)lo, (unsigned long long)size, what); }
+        else if (g_fb_fd >= 0 && (placed || over)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("file-backed pools: pool %#lx+%#llx (%s) %s: stays as it is", (unsigned long)lo, (unsigned long long)size, what,
                                                                                      placed ? "is placed memory already" : "overlaps a file-backed piece"); }
         else if (g_fb_fd >= 0) { g_fbs.fails++; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("file-backed pools: pool %#lx+%#llx (%s): the file did not grow (%s): stays anonymous memory", (unsigned long)lo, (unsigned long long)size, what, strerror((int)-off)); }
         return;
@@ -2320,7 +2354,9 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     if (known) {
         swap_begin(lo, hi);
         prot_readonly(pr, npr);   // writers wait in the fault hook from here
-        r = vkfb_to_file(g_fb_fd, (uint64_t)off, lo, size, rr, nrr, g_fb_pm, &copied, &lost);
+        int keep = fb_keep(size);
+        r = vkfb_to_file_keep(g_fb_fd, (uint64_t)off, lo, size, rr, nrr, g_fb_pm, &copied, &lost, keep);
+        if (keep && !r) g_fbs_kept += copied;
         if (lost) plat_mem_name_guest((void *)lo, size);   // (mapped again as anonymous memory from the copy)
         if (!r || lost) prot_apply(pr, npr);   // the new mapping is read-write: the protections the range had
         else for (int i = 0; i < npr; i++) sw_mprotect(pr[i].lo, pr[i].hi - pr[i].lo, pr[i].prot);   // not moved: the old pages, their protections back

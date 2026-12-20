@@ -97,6 +97,11 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 | **Classic render passes** | Less CPU for each pass on Qualcomm's driver. | Off (same open report) |
 | **Background pipelines** | A pipeline the cache does not have is made on background threads: "A short pop-in, not a stutter". Off: "Made when first drawn: may stutter". | On |
 | **RAM saver** | Keeps texture data in a file instead of compressed RAM. Needs gigabytes of free storage and writes to storage at each area load. For phones short of RAM. | Off |
+| **RAM saver: Strong** | Everything RAM saver does, and more: the texture cache is held to a budget of 70 % of the phone's RAM for the whole game, background pipelines compile one at a time (more stutter while new effects first appear), image memory comes in 16 MiB blocks that empty and are freed sooner, the cache's limit stops growing while memory is short, and textures are softer unless **Texture detail** says otherwise. For a game Android closes for lack of memory. Not measured on a device in this fork yet. | Off |
+| **Texture detail** | **Full**, **Softer** (the finest level of large compressed textures left out) or **Softest** (the two finest). Each level out quarters that texture's memory; close-up textures look softer. From the next start. | Default: the game's profile (Softer with RAM saver: Strong) |
+| **Fast FP16 shader math** | 16-bit shader math on the Turnip driver (`TU_DEBUG=fp16`; a community change by MOHAMM3DX, as Cherry Native ships it): faster shader math and less heat. Qualcomm's own driver ignores it. Some games may show wrong colours with it. Not measured here. | Off |
+| **FXAA** | A one-pass edge smoothing while the picture is scaled up to the screen, in place of SGSR 1. Nothing changes when the picture is not scaled. From the next start. | Off |
+| **Small-core compiles** | Background shader compiles run on the cores slower than the fastest cluster, so the game's own threads keep the fast ones. Not measured here. | Off |
 | **Use fast cores** | Keeps busy threads off the small cores. Also in **Settings**. | Off: "not measured yet", and it may work against the app's own performance hints |
 | **Pause on return** | Returning from the background shows the game paused until a tap. | On |
 | **Extra environment** | One `KEY=VALUE` line per setting, for testers. | None |

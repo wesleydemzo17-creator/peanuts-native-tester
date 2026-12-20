@@ -34,6 +34,13 @@ commit 035bd9c, MIT: "Copyright (c) 2026 the pokopia-native contributors" with t
 extension in it (marked "relay UDP extension") comes from a GPL-3.0 repository, which the GPL-3.0-or-later APK already covers. What was left out and the
 local changes are in the module's [README](../dm/peanuts/coop/README.md). Thanks to them.
 
+Memory, CPU and GPU options ported from [Cherry Native](https://github.com/skoghostz/cherry-native) 352 (1.2.0) by skoghostz (GPL-3.0-or-later; some of it
+ported there from Asterwake 1.0.12 and 1.0.13, GPL-3.0): the RAM saver's process budget and one-compile-at-a-time rule (`DM_VK_RAM_SAVER`), the held texture cache limit
+(`DM_VK_IMG_HOLD`), file-backed pools taken out of free memory, kept in RAM while there is room (`DM_MEM_FILEBACK_KEEP_MB`) and kept off a nearly full storage
+(`DM_MEM_FILEBACK_RESERVE_MB`), texture read-ahead (`DM_VK_TEX_WILLNEED`), fullest-first image blocks and their size (`DM_VK_IMGMEM_FIT`, `DM_VK_IMGMEM_BLOCK_MB`),
+background compilers on the small cores (`DM_VK_COMPILER_BG_CORES`), the present's FXAA step (`dm/gfx/vk_android/fxaa/fxaa_present.frag`, `vka_present_fxaa.h`) and the
+launcher's Fast FP16 row (Mesa's `TU_DEBUG=fp16`, a community change by MOHAMM3DX). Thanks to them.
+
 File-backed memory pools (the launcher's per-game **RAM saver (uses storage)**, `DM_MEM_FILEBACK`) come from [Anka Native](https://github.com/EddizEge/AnkaNative)
 v0.2.2 by EddizEge (MIT, "Copyright (c) 2026 EddizEge" with the MIT permission notice in [LICENSE](../LICENSE)): `dm/gfx/vk_android/vka_fileback.h` and its test
 `dm/host/tests/t_android_fileback.c` as they were there, the "File-backed pools" part of `dm/gfx/vk_android/vka_mem.c` with its hook in `dm/gfx/nvn/hle_nvn.c`, and the
